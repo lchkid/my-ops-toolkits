@@ -166,6 +166,14 @@ ufw default allow outgoing
 ufw allow "${SSH_PORT}"/tcp
 ufw --force enable
 
+# 启用 linger 以允许用户在无活动会话时继续运行后台服务
+echo "==> 9. 为用户 ${REAL_USER} 启用 linger"
+if [[ "$REAL_USER" != "root" ]]; then
+    loginctl enable-linger "$REAL_USER"
+else
+    echo "    当前用户为 root，无需启用 linger"
+fi
+
 echo "=========================================="
 echo "  VPS 初始化完成！"
 echo "  主机名: $(hostname)"
