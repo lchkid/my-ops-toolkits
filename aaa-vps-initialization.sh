@@ -46,7 +46,7 @@ export DEBIAN_FRONTEND=noninteractive
 echo "==> 1. 设置主机名: ${NEW_HOSTNAME}"
 hostnamectl set-hostname "${NEW_HOSTNAME}"
 sed -i '/^127\.0\.1\.1/d' /etc/hosts
-echo "127.0.1.1   ${NEW_HOSTNAME}" >> /etc/hosts
+echo "127.0.1.1       ${NEW_HOSTNAME}" >> /etc/hosts
 
 echo "==> 2. 配置 2GB Swap 虚拟内存"
 if [[ ! -f /swapfile ]]; then
