@@ -1,13 +1,13 @@
 /*
- * Komari Server酱³ 中文通知模板
- * 兼容 Server酱³（sctp...）与 Server酱 Turbo（SCT...），支持官方 11 种事件。
+ * Komari Server酱 Max（SCMax）中文通知模板
+ * 以 Server酱 Max（scx-...）为主接口，兼容 Server酱³（sctp...）与 Server酱 Turbo（SCT...），支持官方 11 种事件。
  * sendMessage 和 sendEvent 是固定入口，请勿改名。
  */
 
 
 // 请填写以下配置
 
-var SENDKEY = "填写你的 Server酱³ SendKey";
+var SENDKEY = "填写你的 Server酱 Max SendKey";
 
 var PANEL_URL = "https://填写你的Komari面板域名";
 
@@ -1605,29 +1605,51 @@ function getPanelMarkdownLink() {
   return "";
 }
 
-function getServerChanUrl(sendKey) {
-  var key = String(sendKey == null ? "" : sendKey).trim();
+var SERVERCHAN_MAX_KEY_RE = /^scx-([1-9][0-9]{0,19})-(.+)$/;
+var SERVERCHAN_SC3_KEY_RE = /^sctp([0-9]+)t/;
 
-  // 根据 sendkey 是否以 'sctp' 开头，选择不同的 API URL
-  if (key.indexOf("sctp") === 0) {
-    var match = key.match(/^sctp(\d+)t/);
+function resolveServerChanUrl(rawKey) {
+  var sendKey = String(rawKey == null ? "" : rawKey).trim();
 
-    if (!match) {
-      return "";
+  if (!sendKey || sendKey.indexOf("填写") !== -1) {
+    throw new Error("Server酱 SendKey 不能为空");
+  }
+
+  if (sendKey.indexOf("scx-") === 0) {
+    var maxMatch = sendKey.match(SERVERCHAN_MAX_KEY_RE);
+
+    if (!maxMatch) {
+      throw new Error("Server酱 Max SendKey 格式无效");
     }
 
     return (
       "https://" +
-      match[1] +
+      maxMatch[1] +
+      ".max.ft07.com/" +
+      encodeURIComponent(sendKey) +
+      ".send"
+    );
+  }
+
+  if (sendKey.indexOf("sctp") === 0) {
+    var sc3Match = sendKey.match(SERVERCHAN_SC3_KEY_RE);
+
+    if (!sc3Match) {
+      throw new Error("Server酱³ SendKey 格式无效");
+    }
+
+    return (
+      "https://" +
+      sc3Match[1] +
       ".push.ft07.com/send/" +
-      encodeURIComponent(key) +
+      encodeURIComponent(sendKey) +
       ".send"
     );
   }
 
   return (
     "https://sctapi.ftqq.com/" +
-    encodeURIComponent(key) +
+    encodeURIComponent(sendKey) +
     ".send"
   );
 }
@@ -1657,7 +1679,29 @@ function waitMilliseconds(milliseconds) {
   });
 }
 
-async function sendServerChanChunk(url, title, desp) {
+function sanitizeSecret(text, secret) {
+  var value = String(text == null ? "" : text);
+
+  if (secret) {
+    value = value.split(secret).join("[REDACTED]");
+  }
+
+  return value;
+}
+
+function isServerChanSuccessResponse(responseData) {
+  if (!responseData || typeof responseData !== "object") {
+    return false;
+  }
+
+  return (
+    responseData.code === 0 ||
+    responseData.errno === 0 ||
+    Boolean(responseData.data && responseData.data.errno === 0)
+  );
+}
+
+async function sendServerChanChunk(url, title, desp, secretKey) {
   var postData = buildFormBody({
     text: truncateTextSafely(title, 100),
     desp: desp
@@ -1682,7 +1726,8 @@ async function sendServerChanChunk(url, title, desp) {
         responseData = JSON.parse(responseText);
       } catch (parseError) {
         console.error(
-          "无法解析 Server酱返回内容：" + responseText
+          "无法解析 Server酱返回内容：" +
+          sanitizeSecret(responseText, secretKey)
         );
 
         return false;
@@ -1690,7 +1735,7 @@ async function sendServerChanChunk(url, title, desp) {
 
       if (
         response.ok &&
-        (responseData.code === 0 || responseData.errno === 0)
+        isServerChanSuccessResponse(responseData)
       ) {
         return true;
       }
@@ -1702,13 +1747,18 @@ async function sendServerChanChunk(url, title, desp) {
       }
 
       console.error(
-        "Server酱消息发送失败：" + responseText
+        "Server酱消息发送失败：" +
+        sanitizeSecret(responseText, secretKey)
       );
 
       return false;
     } catch (error) {
       console.error(
-        "请求 Server酱接口失败：" + String(error)
+        "请求 Server酱接口失败：" +
+        sanitizeSecret(
+          error && error.message ? error.message : String(error),
+          secretKey
+        )
       );
 
       return false;
@@ -1726,11 +1776,14 @@ async function sendServerChanMessage(title, desp) {
     return false;
   }
 
-  var url = getServerChanUrl(key);
+  var url;
 
-  if (!url) {
+  try {
+    url = resolveServerChanUrl(key);
+  } catch (error) {
     console.error(
-      "Server酱 SendKey 格式不正确，sctp 开头需符合 sctp<数字>t... 格式"
+      "Server酱 SendKey 校验失败：" +
+      (error && error.message ? error.message : String(error))
     );
     return false;
   }
@@ -1749,7 +1802,8 @@ async function sendServerChanMessage(title, desp) {
     var success = await sendServerChanChunk(
       url,
       chunkTitle,
-      chunks[i]
+      chunks[i],
+      key
     );
 
     if (!success) {
